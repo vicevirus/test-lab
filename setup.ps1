@@ -35,6 +35,7 @@ $ak = 'C:\ProgramData\ssh\administrators_authorized_keys'
 Set-Content $ak (Get-Content C:\dev.pub)
 Remove-Item C:\dev.pub
 icacls.exe $ak /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+icacls.exe $ak /setowner Administrators | Out-Null
 Start-Service sshd
 (Get-Service sshd).Status
 '@
