@@ -1,0 +1,36 @@
+name: lab
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        description: target | replica | inventory
+        default: inventory
+      minutes:
+        description: how long to keep the box up
+        default: '340'
+      http_port:
+        description: relay port for 80
+        default: '28080'
+      ssh_port:
+        description: relay port for 22 (replica only)
+        default: '28022'
+      admin_port:
+        description: relay port for the operator's admin ssh
+        default: '28122'
+jobs:
+  lab:
+    runs-on: windows-2022
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+      - name: setup
+        shell: pwsh
+        run: ./setup.ps1
+      - name: tunnel
+        if: inputs.role != 'inventory'
+        shell: pwsh
+        env:
+          RELAY_KEY: ${{ secrets.RELAY_KEY }}
+          RELAY_HOST: ${{ secrets.RELAY_HOST }}
+          ADMIN_PUBKEY: ${{ secrets.ADMIN_PUBKEY }}
+        run: ./tunnel.ps1 -Role '${{ inputs.role }}' -Minutes ${{ inputs.minutes }} -HttpPort ${{ inputs.http_port }} -SshPort ${{ inputs.ssh_port }} -AdminPort ${{ inputs.admin_port }}
