@@ -10,6 +10,9 @@ $img = @{
 }[$Case]
 if (-not $img) { throw "unknown case $Case" }
 New-Item -ItemType Directory -Force C:\lab | Out-Null
+# the runner's docker service is sometimes still starting
+Start-Service docker -ErrorAction SilentlyContinue
+for ($i = 0; $i -lt 30 -and -not (docker version --format '{{.Server.Version}}' 2>$null); $i++) { Start-Sleep 5 }
 docker pull -q $img
 docker rm -f web 2>$null | Out-Null
 $global:LASTEXITCODE = 0
