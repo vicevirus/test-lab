@@ -38,6 +38,11 @@ icacls.exe $ak /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-
 icacls.exe $ak /setowner Administrators | Out-Null
 Start-Service sshd
 (Get-Service sshd).Status
+# no way out of the replica except replies to the host that publishes its ports
+$if = (Get-NetRoute -DestinationPrefix 0.0.0.0/0).ifIndex
+$gw = (Get-NetRoute -DestinationPrefix 0.0.0.0/0).NextHop
+New-NetRoute -DestinationPrefix 10.0.0.0/8 -InterfaceIndex $if -NextHop $gw -PolicyStore ActiveStore | Out-Null
+Remove-NetRoute -DestinationPrefix 0.0.0.0/0 -Confirm:$false
 '@
   docker cp C:\lab\ssh\OpenSSH-Win64 web:C:\OpenSSH
   docker cp C:\lab\dev.pub web:C:\dev.pub
