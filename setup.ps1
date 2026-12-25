@@ -1,62 +1,53 @@
+param([string]$Role = 'target')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# IIS with ASP.NET 4.x, as Server Manager installs it
-Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Mgmt-Tools | Out-Null
+# Microsoft's IIS + ASP.NET image, pinned
+$img = 'mcr.microsoft.com/dotnet/framework/aspnet:4.8.1-20261013-windowsservercore-ltsc2022'
+New-Item -ItemType Directory -Force C:\lab | Out-Null
+docker pull -q $img
+docker rm -f web 2>$null | Out-Null
+$global:LASTEXITCODE = 0
+$ports = @('-p', '8080:80')
+if ($Role -eq 'replica') { $ports += @('-p', '2222:22') }
+docker run -d --name web @ports $img
+if ($LASTEXITCODE) { throw 'container did not start' }
 
-# The box stays on the October 2026 .NET Framework cumulative update (KB5127693)
-$msuUrl = 'https://catalog.s.download.windowsupdate.com/d/msdownload/update/software/secu/2026/10/windows10.0-kb5127693-x64-ndp481_4e84967600fe142948af741fa2b2736f8ed88637.msu'
-$work = 'C:\lab\cu'
-New-Item -ItemType Directory -Force $work, "$work\msu", "$work\cab" | Out-Null
-Invoke-WebRequest $msuUrl -OutFile "$work\cu.msu"
-expand.exe -F:* "$work\cu.msu" "$work\msu" | Out-Null
-Get-ChildItem "$work\msu" | Format-Table Name, Length -AutoSize | Out-String | Write-Host
-foreach ($cab in Get-ChildItem "$work\msu\*.cab" | Where-Object Name -notmatch 'WSUSSCAN') {
-  expand.exe -F:* $cab.FullName "$work\cab" | Out-Null
-}
-$found = Get-ChildItem "$work\cab" -Recurse -Filter System.Web.dll
-$found | ForEach-Object { '{0}  {1}  {2}' -f $_.FullName.Substring($work.Length), $_.Length, $_.VersionInfo.FileVersion } | Write-Host
+# the page a new IIS site shows
+Set-Content C:\lab\iisstart.htm '<!DOCTYPE html><html><head><title>IIS Windows Server</title></head><body><h1>Internet Information Services</h1></body></html>'
+docker cp C:\lab\iisstart.htm web:C:\inetpub\wwwroot\iisstart.htm
 
-$gac = 'C:\Windows\Microsoft.NET\assembly'
-$targets = @{ 'GAC_64' = 'amd64_'; 'GAC_32' = 'wow64_' }
-foreach ($g in $targets.Keys) {
-  $dst = "$gac\$g\System.Web\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Web.dll"
-  $src = $found | Where-Object { $_.FullName -match ('\\' + $targets[$g] + 'system.web_b03f5f7f11d50a3a_4\.0\.') } | Select-Object -First 1
-  if (-not $src) { throw "no 4.x System.Web.dll for $g in the CU" }
-  Write-Host "before $g $((Get-Item $dst).VersionInfo.FileVersion)"
-  takeown.exe /f $dst | Out-Null
-  icacls.exe $dst /grant 'Administrators:F' | Out-Null
-  Copy-Item $src.FullName $dst -Force
-  Write-Host "after  $g $((Get-Item $dst).VersionInfo.FileVersion)"
+if ($Role -eq 'replica') {
+  # a shell inside the container, for the person working on the replica
+  Invoke-WebRequest 'https://github.com/PowerShell/Win32-OpenSSH/releases/latest/download/OpenSSH-Win64.zip' -OutFile C:\lab\ssh.zip
+  Expand-Archive C:\lab\ssh.zip C:\lab\ssh -Force
+  Set-Content C:\lab\dev.pub $env:DEV_PUBKEY
+  Set-Content C:\lab\sshd.ps1 @'
+$ErrorActionPreference = 'Stop'
+$pw = [Guid]::NewGuid().ToString('N') + 'aA1!'
+net user dev $pw /add | Out-Null
+net localgroup Administrators dev /add | Out-Null
+& C:\OpenSSH\install-sshd.ps1 | Out-Null
+New-Item -ItemType Directory -Force C:\ProgramData\ssh | Out-Null
+New-Item -Path HKLM:\SOFTWARE\OpenSSH -Force | Out-Null
+New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -PropertyType String -Force | Out-Null
+$ak = 'C:\ProgramData\ssh\administrators_authorized_keys'
+Move-Item C:\dev.pub $ak -Force
+icacls.exe $ak /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+Start-Service sshd
+(Get-Service sshd).Status
+'@
+  docker cp C:\lab\ssh\OpenSSH-Win64 web:C:\OpenSSH
+  docker cp C:\lab\dev.pub web:C:\dev.pub
+  docker cp C:\lab\sshd.ps1 web:C:\sshd.ps1
+  docker exec web powershell -NoProfile -ExecutionPolicy Bypass -File C:\sshd.ps1
+  docker exec web cmd /c del C:\sshd.ps1
 }
-# native halves of ASP.NET shipped in the same CU, if present
-foreach ($n in 'webengine4.dll', 'aspnet_filter.dll', 'aspnet_isapi.dll') {
-  foreach ($arch in @(@('amd64_', 'Framework64'), @('x86_', 'Framework'), @('wow64_', 'Framework'))) {
-    $src = Get-ChildItem "$work\cab" -Recurse -Filter $n | Where-Object { $_.FullName -match ('\\' + $arch[0] + '[^\\]*_4\.0\.') } | Select-Object -First 1
-    if (-not $src) { continue }
-    $dst = "C:\Windows\Microsoft.NET\$($arch[1])\v4.0.30319\$n"
-    Write-Host "native $n $($arch[1]) $((Get-Item $dst).VersionInfo.FileVersion) -> $($src.VersionInfo.FileVersion)"
-    takeown.exe /f $dst | Out-Null
-    icacls.exe $dst /grant 'Administrators:F' | Out-Null
-    Copy-Item $src.FullName $dst -Force
-  }
-}
-# stale native images of the old file would be rejected anyway; drop them so the IL is used
-Get-ChildItem 'C:\Windows\assembly\NativeImages_v4.0.30319_*\System.Web' -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-  takeown.exe /f $_.FullName /r /d y | Out-Null
-  icacls.exe $_.FullName /grant 'Administrators:F' /t | Out-Null
-  Remove-Item $_.FullName -Recurse -Force
-}
-iisreset.exe /restart | Out-Null
 
-Write-Host "OS $([Environment]::OSVersion.Version) $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR)"
-Write-Host ".NET release $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Release)"
-foreach ($f in 'C:\Windows\System32\inetsrv\iisutil.dll', 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\aspnet_filter.dll', 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\webengine4.dll') {
-  Write-Host "$f $((Get-Item $f).VersionInfo.FileVersion)"
+for ($i = 0; $i -lt 30; $i++) {
+  $r = Invoke-WebRequest http://127.0.0.1:8080/ -UseBasicParsing -SkipHttpErrorCheck -ErrorAction SilentlyContinue
+  if ($r.StatusCode -eq 200) { break }
+  Start-Sleep 3
 }
-$r = Invoke-WebRequest http://127.0.0.1/ -UseBasicParsing -SkipHttpErrorCheck
 Write-Host "GET / -> $($r.StatusCode)"
-Set-Content C:\inetpub\wwwroot\t.aspx '<%@ Page Language="C#" %><%= System.Environment.Version %> <%= typeof(System.Web.HttpRuntime).Assembly.Location %>'
-$r = Invoke-WebRequest http://127.0.0.1/t.aspx -UseBasicParsing -SkipHttpErrorCheck
-Write-Host "GET /t.aspx -> $($r.StatusCode) $($r.Content.Substring(0, [Math]::Min(600, $r.Content.Length)))"
-Remove-Item C:\inetpub\wwwroot\t.aspx
+if ($r.StatusCode -ne 200) { throw 'site not ready' }

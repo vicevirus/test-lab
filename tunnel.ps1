@@ -16,8 +16,8 @@ Set-Content $key $env:RELAY_KEY -NoNewline
 Add-Content $key "`n"
 icacls.exe $key /inheritance:r /grant "$($env:USERNAME):R" | Out-Null
 
-$fw = @('-R', "127.0.0.1:${HttpPort}:127.0.0.1:80", '-R', "127.0.0.1:${AdminPort}:127.0.0.1:22")
-if ($Role -eq 'replica') { $fw += @('-R', "127.0.0.1:${SshPort}:127.0.0.1:22") }
+$fw = @('-R', "127.0.0.1:${HttpPort}:127.0.0.1:8080", '-R', "127.0.0.1:${AdminPort}:127.0.0.1:22")
+if ($Role -eq 'replica') { $fw += @('-R', "127.0.0.1:${SshPort}:127.0.0.1:2222") }
 $deadline = (Get-Date).AddMinutes([int]$Minutes)
 Write-Host "role $Role up until $deadline"
 while ((Get-Date) -lt $deadline) {

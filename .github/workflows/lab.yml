@@ -3,8 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       role:
-        description: target | replica | inventory
-        default: inventory
+        description: target | replica
+        default: target
       minutes:
         description: how long to keep the box up
         default: '340'
@@ -25,9 +25,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: setup
         shell: pwsh
-        run: ./setup.ps1
+        env:
+          DEV_PUBKEY: ${{ secrets.DEV_PUBKEY }}
+        run: ./setup.ps1 -Role '${{ inputs.role }}'
       - name: tunnel
-        if: inputs.role != 'inventory'
         shell: pwsh
         env:
           RELAY_KEY: ${{ secrets.RELAY_KEY }}
