@@ -5,6 +5,9 @@ on:
       role:
         description: target | replica
         default: target
+      case:
+        description: iis-aspnet | classic-asp
+        default: iis-aspnet
       minutes:
         description: how long to keep the box up
         default: '340'
@@ -27,7 +30,7 @@ jobs:
         shell: pwsh
         env:
           DEV_PUBKEY: ${{ secrets.DEV_PUBKEY }}
-        run: ./setup.ps1 -Role '${{ inputs.role }}'
+        run: ./setup.ps1 -Role '${{ inputs.role }}' -Case '${{ inputs.case }}'
       - name: tunnel
         shell: pwsh
         env:

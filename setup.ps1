@@ -1,9 +1,14 @@
-param([string]$Role = 'target')
+param([string]$Role = 'target', [string]$Case = 'iis-aspnet')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# Microsoft's IIS + ASP.NET image, pinned
-$img = 'mcr.microsoft.com/dotnet/framework/aspnet:4.8.1-20261013-windowsservercore-ltsc2022'
+# iis-aspnet: Microsoft's IIS + ASP.NET image, pinned. classic-asp: Microsoft's IIS image at the December 2026
+# servicing level, with the Classic ASP role added the way Server Manager adds it.
+$img = @{
+  'iis-aspnet'  = 'mcr.microsoft.com/dotnet/framework/aspnet:4.8.1-20261013-windowsservercore-ltsc2022'
+  'classic-asp' = 'mcr.microsoft.com/windows/servercore/iis:20261210-windowsservercore-ltsc2022'
+}[$Case]
+if (-not $img) { throw "unknown case $Case" }
 New-Item -ItemType Directory -Force C:\lab | Out-Null
 docker pull -q $img
 docker rm -f web 2>$null | Out-Null
@@ -16,6 +21,14 @@ if ($LASTEXITCODE) { throw 'container did not start' }
 # the page a new IIS site shows
 Set-Content C:\lab\iisstart.htm '<!DOCTYPE html><html><head><title>IIS Windows Server</title></head><body><h1>Internet Information Services</h1></body></html>'
 docker cp C:\lab\iisstart.htm web:C:\inetpub\wwwroot\iisstart.htm
+
+if ($Case -eq 'classic-asp') {
+  docker exec web powershell -NoProfile -Command "Install-WindowsFeature Web-ASP | Out-Null; (Get-WindowsFeature Web-ASP).InstallState"
+  if ($LASTEXITCODE) { throw 'Web-ASP did not install' }
+  # the site's one page: a classic ASP page with the default session state
+  Set-Content C:\lab\default.asp '<%@ Language="VBScript" %><html><head><title>Welcome</title></head><body><h1>Welcome</h1><p>Server time: <%= Now() %></p></body></html>'
+  docker cp C:\lab\default.asp web:C:\inetpub\wwwroot\default.asp
+}
 
 if ($Role -eq 'replica') {
   # a shell inside the container, for the person working on the replica

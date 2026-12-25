@@ -1,5 +1,10 @@
 name: export
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      case:
+        description: iis-aspnet | classic-asp
+        default: iis-aspnet
 jobs:
   export:
     runs-on: windows-2022
@@ -9,9 +14,7 @@ jobs:
       - name: export the image's IIS and .NET files
         shell: pwsh
         run: |
-          $img = 'mcr.microsoft.com/dotnet/framework/aspnet:4.8.1-20261013-windowsservercore-ltsc2022'
-          docker pull -q $img
-          docker run -d --name web $img
+          ./setup.ps1 -Role export -Case '${{ inputs.case }}'
           docker cp export.ps1 web:C:\export.ps1
           docker exec web powershell -NoProfile -ExecutionPolicy Bypass -File C:\export.ps1
           docker cp web:C:\export.tgz export.tgz
