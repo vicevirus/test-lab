@@ -24,15 +24,16 @@ if ($Role -eq 'replica') {
   Set-Content C:\lab\dev.pub $env:DEV_PUBKEY
   Set-Content C:\lab\sshd.ps1 @'
 $ErrorActionPreference = 'Stop'
-$pw = [Guid]::NewGuid().ToString('N') + 'aA1!'
-net user dev $pw /add | Out-Null
-net localgroup Administrators dev /add | Out-Null
+$pw = ConvertTo-SecureString ([Guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
+New-LocalUser -Name dev -Password $pw -PasswordNeverExpires | Out-Null
+Add-LocalGroupMember -Group Administrators -Member dev
 & C:\OpenSSH\install-sshd.ps1 | Out-Null
 New-Item -ItemType Directory -Force C:\ProgramData\ssh | Out-Null
 New-Item -Path HKLM:\SOFTWARE\OpenSSH -Force | Out-Null
 New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -PropertyType String -Force | Out-Null
 $ak = 'C:\ProgramData\ssh\administrators_authorized_keys'
-Move-Item C:\dev.pub $ak -Force
+Set-Content $ak (Get-Content C:\dev.pub)
+Remove-Item C:\dev.pub
 icacls.exe $ak /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
 Start-Service sshd
 (Get-Service sshd).Status
